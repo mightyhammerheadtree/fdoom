@@ -1,0 +1,1020 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>fdoom</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,sans-serif}
+:root{
+  --bg:#0b0b0f;--panel:#15151d;--edge:#2a2a38;--ink:#e8e8f0;--dim:#8a8aa0;
+  --acc:#e0409a;--acc2:#7a5cff;--ok:#3ecf6a;--warn:#f5a623;--bad:#e0405a;
+}
+body{background:var(--bg);color:var(--ink);height:100vh;overflow:hidden}
+a{color:var(--acc)}
+
+/* header */
+#bar{display:flex;align-items:center;gap:14px;padding:12px 20px;border-bottom:1px solid var(--edge);background:var(--panel)}
+#bar .logo{font-weight:700;font-size:18px;letter-spacing:.5px}
+#bar .logo b{color:var(--acc)}
+#bar .tag{color:var(--dim);font-size:12px}
+#bar .spacer{flex:1}
+#bar button{background:var(--edge);color:var(--ink);border:none;border-radius:8px;padding:8px 14px;cursor:pointer;font-size:13px}
+#bar button:hover{background:var(--acc2)}
+#bar button.primary{background:var(--acc)}
+#bar button.primary:hover{filter:brightness(1.15)}
+
+/* library grid */
+#grid{display:grid;grid-template-columns:repeat(auto-fill,170px);gap:20px;padding:32px;justify-content:center;align-content:start;height:calc(100vh - 57px);overflow-y:auto}
+.card{cursor:pointer;width:170px;text-align:center}
+.card .sq{width:170px;height:130px;border:1px solid var(--edge);border-radius:10px;margin-bottom:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:var(--panel);color:var(--dim);font-size:12px}
+.card .sq img{width:100%;height:100%;object-fit:cover}
+.card:hover .sq{border-color:var(--acc)}
+.card .title{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 6px}
+.card .sub{font-size:11px;color:var(--dim)}
+
+/* player layer */
+#player{display:none;position:fixed;inset:0;background:var(--bg);z-index:500}
+#player-content{width:100%;height:100%;border:none;display:flex;align-items:center;justify-content:center;background:var(--bg)}
+#player-content iframe{width:100%;height:100%;border:none}
+
+/* wine layer */
+#wine{display:none;position:fixed;inset:0;background:var(--bg);z-index:600;flex-direction:column}
+#wine-canvas-wrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
+#wine-canvas-wrap canvas{max-width:100%;max-height:100%}
+#wine-bar{display:flex;gap:10px;padding:8px 14px;border-top:1px solid var(--edge);background:var(--panel);align-items:center}
+#wine-bar .name{flex:1;color:var(--dim);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#wine-bar button{background:var(--edge);color:var(--ink);border:none;border-radius:6px;padding:6px 12px;cursor:pointer;font-size:12px}
+#wine-log{height:110px;overflow-y:auto;font:10px/1.35 ui-monospace,Menlo,monospace;color:var(--dim);background:#000;padding:8px 12px;white-space:pre-wrap;display:none}
+#wine-log.on{display:block}
+
+/* status + dropzone */
+#status{position:fixed;top:16px;left:50%;transform:translateX(-50%);font-size:13px;opacity:.75;z-index:999;background:var(--panel);padding:6px 14px;border-radius:20px;border:1px solid var(--edge);max-width:80vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#drop{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.6);z-index:2000;border:3px dashed var(--acc);font-size:22px;color:var(--acc)}
+
+/* progress overlay for wine boot */
+#boot{display:none;position:fixed;inset:0;background:rgba(5,5,8,.92);z-index:1500;flex-direction:column;align-items:center;justify-content:center;gap:18px}
+#boot .t{font-size:20px;font-weight:600}
+#boot .d{color:var(--dim);font-size:13px;max-width:520px;text-align:center}
+#boot .meter{width:min(420px,80vw);height:10px;background:var(--edge);border-radius:6px;overflow:hidden}
+#boot .meter i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--acc),var(--acc2));border-radius:6px;transition:width .2s}
+#boot .log{width:min(560px,90vw);height:130px;overflow:auto;font:10px/1.3 ui-monospace,Menlo,monospace;color:var(--dim);background:#000;border:1px solid var(--edge);border-radius:8px;padding:8px}
+.empty{color:var(--dim);text-align:center;padding-top:12vh;font-size:14px}
+.empty .big{font-size:40px;margin-bottom:12px}
+.hidden{display:none!important}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:3000;font-size:13px;background:var(--panel);border:1px solid var(--edge);padding:8px 16px;border-radius:20px}
+@media (max-width:640px){
+  #grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));padding:16px}
+  .card{width:100%}.card .sq{width:100%}
+  #bar{flex-wrap:wrap;row-gap:6px}
+}
+</style>
+</head>
+<body>
+
+<div id="bar">
+  <div class="logo">f<b>doom</b></div>
+  <div class="tag">jam · zip · windows</div>
+  <div class="spacer"></div>
+  <button id="btn-open" class="primary">Open file…</button>
+  <button id="btn-pack">Pack folder → jam</button>
+  <button id="btn-convert" title="Convert legacy base122 .jam → FJ2">⇄</button>
+  <button id="btn-fullscreen">⛶</button>
+  <button id="btn-home">⌂</button>
+</div>
+
+<input type="file" id="up" accept=".jam,.zip" multiple hidden>
+<input type="file" id="pack-up" webkitdirectory directory multiple hidden>
+<input type="file" id="conv-up" accept=".jam" multiple hidden>
+
+<div id="status" class="hidden"></div>
+<div id="grid"><div class="empty"><div class="big">⬡</div>Drop a <b>.jam</b>, a <b>.zip</b> (web-ported game) or a<br><b>.exe / folder</b> (Windows game — runs through Wine-WASM) anywhere on this page.<br><br>No emulation cores: web ports run as-is; Windows games run on gex + Wine in this tab.</div></div>
+<div id="drop">release to load</div>
+
+<div id="player"><div id="player-content"></div></div>
+
+<div id="wine">
+  <div id="wine-canvas-wrap"></div>
+  <div id="wine-bar">
+    <span class="name" id="wine-name"></span>
+    <button id="wine-log-btn">log</button>
+    <button id="wine-kill">stop</button>
+  </div>
+  <div id="wine-log"></div>
+</div>
+
+<div id="boot">
+  <div class="t" id="boot-title">Booting Windows…</div>
+  <div class="d" id="boot-desc">The Wine runtime downloads once (~15 MB compressed); the rest streams on demand.</div>
+  <div class="meter"><i id="boot-fill"></i></div>
+  <div class="log" id="boot-log"></div>
+</div>
+
+<script type="module">
+/* ═══════════════════════════════════════════════════════════════════════════
+   fdoom — fpile's successor, minus the emulation cores.
+   · .jam / .zip web ports: fpile's FJ2 container + VFS runtime (unchanged).
+   · .exe / game folders: no emulation at all — the game runs on gex + Wine
+     compiled to WebAssembly (the wine-web runtime), straight in this tab.
+   The Wine runtime and dist are fetched from Puter's public site at runtime
+   (CORS *); nothing Windows is bundled into this file.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── Cross-Origin Isolation bootstrap — registers coi-serviceworker.js, which
+   also mirrors Puter's wine-web /rt/ tree onto THIS origin as /__rt__/ (the
+   gex runtime builds its Workers with new URL(..., import.meta.url), which a
+   cross-origin script URL cannot satisfy: the browser rejects it outright).
+   Reloads once so the page is controlled + crossOriginIsolated. ── */
+(async function ensureCoi() {
+    try {
+        if (!('serviceWorker' in navigator)) return;
+        if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+        if (self.crossOriginIsolated) return;
+        const KEY = 'fdoom-coi-reloads';
+        let n = 0;
+        try { n = Number(sessionStorage.getItem(KEY) || '0'); } catch (e) {}
+        if (n >= 2) { console.warn('[fdoom] cross-origin isolation unavailable after ' + n + ' attempts — Wine disabled'); return; }
+        try { sessionStorage.setItem(KEY, String(n + 1)); } catch (e) {}
+        const reg = await navigator.serviceWorker.register('./coi-serviceworker.js', { scope: './' });
+        await (reg.active ? Promise.resolve() : navigator.serviceWorker.ready);
+        location.reload();
+    } catch (e) {
+        console.warn('[fdoom] COI bootstrap failed:', e);
+    }
+})();
+
+import * as fflate from 'https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm';
+
+/* ── FJ2 container + crc32 + B122 (legacy decode only) — fpile's core ── */
+const B122 = (() => {
+    const IL = [0, 10, 13, 34, 38, 92];
+    function decode(d) {
+        const out = new Uint8Array(d.length);
+        let oi = 0, acc = 0, bits = 0;
+        for (let i = 0; i < d.length; i++) {
+            const c = d[i];
+            if (c > 127) {
+                const il = (c >>> 2) & 7;
+                const next = d[++i] & 0x3F;
+                if (il !== 7) {
+                    acc = (acc << 7) | IL[il];
+                    if ((bits += 7) >= 8) out[oi++] = (acc >>> (bits -= 8)) & 0xFF;
+                }
+                acc = (acc << 7) | (((c & 1) << 6) | next);
+                if ((bits += 7) >= 8) out[oi++] = (acc >>> (bits -= 8)) & 0xFF;
+            } else {
+                acc = (acc << 7) | c;
+                if ((bits += 7) >= 8) out[oi++] = (acc >>> (bits -= 8)) & 0xFF;
+            }
+        }
+        return out.subarray(0, oi);
+    }
+    return { decode };
+})();
+
+const CRC32_T = (() => { const t = new Int32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); t[n] = c; } return t; })();
+function crc32(u8) { let c = -1; for (let i = 0; i < u8.length; i++) c = CRC32_T[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; }
+function cat(u8s) { let n = 0; for (const u of u8s) n += u.length; const o = new Uint8Array(n); let p = 0; for (const u of u8s) { o.set(u, p); p += u.length; } return o; }
+
+const FJ2 = (() => {
+    function parse(u8) {
+        if (u8.length < 24 || u8[0] !== 0x46 || u8[1] !== 0x4A || u8[2] !== 0x32 || u8[3] !== 0x01) return null;
+        const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+        const dcomp = u8[4];
+        const count = dv.getUint32(8, true), dirRawLen = dv.getUint32(12, true),
+              dirCmpLen = dv.getUint32(16, true), dataLen = dv.getUint32(20, true);
+        if (24 + dirCmpLen > u8.length || 24 + dirCmpLen + dataLen > u8.length)
+            throw new Error('FJ2 truncated container');
+        let db = u8.subarray(24, 24 + dirCmpLen);
+        if (dcomp === 1) db = fflate.inflateSync(db);
+        const dir = JSON.parse(new TextDecoder().decode(db));
+        const data = u8.subarray(24 + dirCmpLen, 24 + dirCmpLen + dataLen);
+        const src = {
+            count, dir, dataLen,
+            get(i) {
+                const e = src.dir[i];
+                let b = data.subarray(e.o, e.o + e.c);
+                if (e.f === 1) b = fflate.inflateSync(b);
+                if (b.length !== e.u) throw new Error('FJ2 size mismatch: ' + e.n);
+                if (crc32(b) !== e.k) throw new Error('FJ2 CRC mismatch: ' + e.n);
+                return b;
+            },
+            files() {
+                const m = new Map();
+                for (let i = 0; i < src.count; i++) m.set(src.dir[i].n, src.get(i));
+                return m;
+            }
+        };
+        return src;
+    }
+    let _ds = null;
+    function hasDS() { if (_ds === null) { try { _ds = typeof CompressionStream !== 'undefined' && !!new CompressionStream('deflate-raw'); } catch (e) { _ds = false; } } return _ds; }
+    async function deflateRaw(u8) {
+        if (hasDS()) {
+            const ab = await new Response(new Blob([u8]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
+            return new Uint8Array(ab);
+        }
+        return fflate.deflateSync(u8, { level: 6 });
+    }
+    async function build(members) {
+        const dir = [], chunks = [];
+        let off = 0;
+        for (const m of members) {
+            const c = await deflateRaw(m.d);
+            const use = c.length < m.d.length;
+            const b = use ? c : m.d;
+            dir.push({ n: m.n, o: off, c: b.length, u: m.d.length, f: use ? 1 : 0, k: crc32(m.d) });
+            chunks.push(b); off += b.length;
+        }
+        let dirBytes = new TextEncoder().encode(JSON.stringify(dir));
+        const dirRawLen = dirBytes.length;
+        const dc = await deflateRaw(dirBytes);
+        if (dc.length < dirRawLen) dirBytes = dc;
+        const head = new Uint8Array(24);
+        head[0] = 0x46; head[1] = 0x4A; head[2] = 0x32; head[3] = 0x01;
+        head[4] = dirBytes.length < dirRawLen ? 1 : 0;
+        const dv = new DataView(head.buffer);
+        dv.setUint32(8, members.length, true);
+        dv.setUint32(12, dirRawLen, true);
+        dv.setUint32(16, dirBytes.length, true);
+        dv.setUint32(20, off, true);
+        return cat([head, dirBytes].concat(chunks));
+    }
+    return { parse, build };
+})();
+
+/* ── MIME + VFS (fpile's, verbatim) ─────────────────────────────── */
+const MIME = {
+    html:'text/html',htm:'text/html',css:'text/css',txt:'text/plain',
+    js:'application/javascript',mjs:'application/javascript',json:'application/json',
+    wasm:'application/wasm',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',
+    gif:'image/gif',svg:'image/svg+xml',webp:'image/webp',ico:'image/x-icon',bmp:'image/bmp',
+    mp3:'audio/mpeg',wav:'audio/wav',ogg:'audio/ogg',m4a:'audio/mp4',
+    mp4:'video/mp4',webm:'video/webm',ogv:'video/ogg',
+    ttf:'font/ttf',woff:'font/woff',woff2:'font/woff2',otf:'font/otf',
+    pck:'application/octet-stream',unityweb:'application/octet-stream',
+    bin:'application/octet-stream',data:'application/octet-stream',
+    love:'application/octet-stream',pak:'application/octet-stream',
+    glb:'model/gltf-binary',gltf:'model/gltf+json',
+    xml:'application/xml',pdf:'application/pdf',webmanifest:'application/manifest+json'
+};
+const mime = p => {
+    let l = p.toLowerCase().replace(/\.part\d+$/, '');
+    if (l.endsWith('.wasm.code.unityweb') || l.endsWith('.wasm.framework.unityweb')) return 'application/wasm';
+    return MIME[l.split('.').pop()] || 'application/octet-stream';
+};
+
+class VFS {
+    constructor(files) {
+        this.blobs = new Map();
+        this.index = new Map();
+        this.entry = null;
+        const htmls = [...files.keys()].filter(p => /\.html?$/i.test(p));
+        htmls.sort((a, b) => {
+            const aD = a.split('/').length, bD = b.split('/').length;
+            return aD !== bD ? aD - bD : a.length - b.length;
+        });
+        this.entry = htmls.find(p => /(^|\/)index\.html?$/i.test(p)) || htmls[0];
+        const base = this.entry?.includes('/') ? this.entry.slice(0, this.entry.lastIndexOf('/') + 1) : '';
+        for (const [path, data] of files) {
+            if (path.endsWith('/') || path.includes('__MACOSX') || path.endsWith('.DS_Store')) continue;
+            const cp = path.replace(/\\/g, '/').replace(/^\/+/, '');
+            const url = URL.createObjectURL(new Blob([data], { type: mime(cp) }));
+            this.blobs.set(cp, url);
+            const fn = cp.split('/').pop();
+            const forms = new Set([cp, '/' + cp, './' + cp, fn, './' + fn, '/' + fn, cp + '.part1', fn + '.part1']);
+            if (base && cp.startsWith(base)) {
+                const rel = cp.slice(base.length);
+                forms.add(rel); forms.add('/' + rel); forms.add('./' + rel); forms.add(rel + '.part1');
+            }
+            for (const f of forms) if (!this.index.has(f)) this.index.set(f, url);
+        }
+    }
+    resolve(url) {
+        if (!url || typeof url !== 'string' || url.startsWith('blob:') || url.startsWith('data:')) return url;
+        if (this.index.has(url)) return this.index.get(url);
+        try {
+            const u = new URL(url, 'http://vfs.local/');
+            if (u.hostname !== 'vfs.local' && u.hostname !== location.hostname && u.hostname !== '') return url;
+            let path = decodeURIComponent(u.pathname).replace(/[?#].*$/, '');
+            if (path.startsWith('/')) path = path.substring(1);
+            if (this.index.has(path)) return this.index.get(path);
+            const fn = path.split('/').pop();
+            if (this.index.has(fn)) return this.index.get(fn);
+        } catch (e) {}
+        return url;
+    }
+    getEntry() { return this.entry ? this.blobs.get(this.entry) : null; }
+    destroy() {
+        for (const url of this.blobs.values()) URL.revokeObjectURL(url);
+        this.blobs.clear(); this.index.clear();
+    }
+}
+
+/* ── jam load/pack/convert (fpile's) ───────────────────────────── */
+function parseJam(buf) {
+    const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    const fj2 = FJ2.parse(u8);
+    if (fj2) return fj2;
+    if (u8.length >= 8 && new DataView(u8.buffer, u8.byteOffset, u8.byteLength).getUint32(0, false) === 0x4A414D00)
+        throw new Error('Legacy JAM\\0 container — convert it with the ⇄ button');
+    throw new Error('Invalid .JAM file (not FJ2)');
+}
+async function loadJam(file) { return parseJam(await file.arrayBuffer()).files(); }
+function downloadBlob(blob, name) {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+async function packJam(fileList) {
+    const members = [];
+    for (const { path, file } of fileList) {
+        const cp = path.replace(/\\/g, '/');
+        if (cp.endsWith('/') || cp.includes('__MACOSX') || cp.endsWith('.DS_Store')) continue;
+        members.push({ n: cp, d: new Uint8Array(await file.arrayBuffer()) });
+    }
+    if (!members.length) throw new Error('Nothing to pack');
+    members.sort((a, b) => a.n < b.n ? -1 : a.n > b.n ? 1 : 0);
+    const payload = await FJ2.build(members);
+    const first = fileList.find(f => f.path.includes('/'));
+    downloadBlob(new Blob([payload], { type: 'application/octet-stream' }),
+        (first ? first.path.split('/')[0] : 'app') + '.jam');
+}
+function parseLegacyJam(u8) {
+    if (u8.length < 12) throw new Error('Not a legacy JAM file (too small)');
+    const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    if (view.getUint32(0, false) !== 0x4A414D00) throw new Error('Not a legacy JAM file (bad magic)');
+    const payload = u8.subarray(8, 8 + view.getUint32(4, true));
+    return new Map(Object.entries(fflate.unzipSync(B122.decode(payload))));
+}
+async function convertJam(file) {
+    setStatus('Converting ' + (file.name || 'jam') + '...');
+    try {
+        const u8 = new Uint8Array(await file.arrayBuffer());
+        let out, note;
+        if (u8.length > 4 && u8[0] === 0x46 && u8[1] === 0x4A && u8[2] === 0x32 && u8[3] === 0x01) {
+            out = u8; note = 'already FJ2';
+        } else {
+            const files = parseLegacyJam(u8);
+            const members = [];
+            for (const [n, d] of files) {
+                const cp = n.replace(/\\/g, '/').replace(/^\/+/, '');
+                if (!cp || cp.endsWith('/') || cp.includes('__MACOSX') || cp.endsWith('.DS_Store')) continue;
+                members.push({ n: cp, d });
+            }
+            if (!members.length) throw new Error('no files inside the jam');
+            members.sort((a, b) => a.n < b.n ? -1 : a.n > b.n ? 1 : 0);
+            out = await FJ2.build(members);
+            note = members.length + ' file' + (members.length === 1 ? '' : 's');
+        }
+        const name = (file.name || 'app.jam').replace(/\.jam$/i, '') + '.jam';
+        downloadBlob(new Blob([out], { type: 'application/octet-stream' }), name);
+        setStatus('Converted: ' + name + ' (' + note + ', ' + (out.length / 1048576).toFixed(2) + ' MB)');
+    } catch (err) {
+        setStatus('Convert error: ' + err.message);
+        console.error('[convert]', err);
+    }
+}
+
+/* ── jam Runtime (fpile's, injected into the iframe) ────────────── */
+const jamRuntime = (idx, imports, parentHost, sizes) => `
+(function(){
+    'use strict';
+    var _V='http://vfs.local/';
+    var PH=${JSON.stringify(parentHost)};
+    var I=new Map(${JSON.stringify([...idx])});
+    var S=new Map(${JSON.stringify(sizes || [])});
+    function r(u){
+        if(!u)return u;
+        if(typeof u!=='string'){if(typeof u.href==='string')u=u.href;else return u;}
+        if(u.startsWith('blob:')||u.startsWith('data:'))return u;
+        if(I.has(u))return I.get(u);
+        try{
+            var U=new URL(u,_V);
+            if(U.hostname!=='vfs.local'&&U.hostname!==PH&&U.hostname!=='')return u;
+            var p=decodeURIComponent(U.pathname).replace(/[?#].*$/,'');
+            if(p.charAt(0)==='/')p=p.substring(1);
+            if(I.has(p))return I.get(p);
+            var f=p.split('/').pop();
+            if(I.has(f))return I.get(f);
+        }catch(e){}
+        return u;
+    }
+    try{Object.defineProperty(Document.prototype,'URL',{get:function(){return _V;},configurable:true});}catch(e){}
+    try{Object.defineProperty(Document.prototype,'baseURI',{get:function(){return _V;},configurable:true});}catch(e){}
+    var _URL=URL;
+    URL=function(u,b){
+        if(b!==undefined){
+            if(typeof b==='string'&&(b.startsWith('blob:')||b.startsWith('about:')))b=_V;
+            try{return new _URL(u,b);}catch(e){try{return new _URL(u,_V);}catch(e2){return {href:String(u),pathname:'/'+String(u),protocol:'http:',hostname:'vfs.local',origin:_V};}}
+        }else{
+            try{return new _URL(u);}catch(e){return {href:String(u),pathname:'/'+String(u),protocol:'http:',hostname:'vfs.local',origin:_V};}
+        }
+    };
+    URL.createObjectURL=_URL.createObjectURL;URL.revokeObjectURL=_URL.revokeObjectURL;
+    URL.prototype=_URL.prototype;
+    var _f=window.fetch;
+    window.fetch=function(i,n){
+        var u=i instanceof Request?i.url:i;
+        var r2=r(u);
+        var method = (i instanceof Request ? i.method : (n && n.method)) || 'GET';
+        if (String(method).toUpperCase() === 'HEAD' && S.has(r2)) {
+            return Promise.resolve(new Response(null, { status: 200, headers: { 'Content-Length': String(S.get(r2)) } }));
+        }
+        if(r2!==u){if(i instanceof Request)return _f(new Request(r2,i),n);return _f(r2,n);}
+        return _f(i,n);
+    };
+    var _x=XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open=function(m,u,...rest){return _x.call(this,m,r(u),...rest)};
+    var _s=Object.getOwnPropertyDescriptor(Element.prototype,'setAttribute');
+    function pp(c,p){
+        if(!c)return;
+        var d=Object.getOwnPropertyDescriptor(c.prototype,p);
+        if(!d||!d.set)return;
+        Object.defineProperty(c.prototype,p,{set:function(v){d.set.call(this,r(v))},get:d.get,configurable:true});
+    }
+    pp(HTMLScriptElement,'src');pp(HTMLImageElement,'src');pp(HTMLLinkElement,'href');
+    pp(HTMLIFrameElement,'src');pp(HTMLSourceElement,'src');pp(HTMLVideoElement,'src');
+    pp(HTMLAudioElement,'src');pp(HTMLObjectElement,'data');pp(HTMLEmbedElement,'src');pp(HTMLTrackElement,'src');
+    Element.prototype.setAttribute=function(n,v){
+        var l=String(n).toLowerCase();
+        if(l==='src'||l==='href'||l==='data')return _s.value.call(this,n,r(v));
+        return _s.value.call(this,n,v);
+    };
+    var _A=window.Audio;
+    if(_A){window.Audio=function(s){return s?new _A(r(s)):new _A()};window.Audio.prototype=_A.prototype;}
+    var _W=window.Worker;
+    if(_W){
+        window.Worker=function(u,o){
+            var rr=r(u);
+            if(rr.startsWith('blob:')){
+                var M=${JSON.stringify(imports)};
+                var code='var M='+JSON.stringify(M)+';var _URL=URL;URL=function(u,b){if(b!==undefined){if(typeof b==="string"&&(b.startsWith("blob:")||b.startsWith("about:")))b="http://vfs.local/";try{return new _URL(u,b);}catch(e){try{return new _URL(u,"http://vfs.local/");}catch(e2){return{href:String(u),pathname:"/"+String(u),protocol:"http:",hostname:"vfs.local",origin:"http://vfs.local/"};}}}else{try{return new _URL(u);}catch(e){return{href:String(u),pathname:"/"+String(u),protocol:"http:",hostname:"vfs.local",origin:"http://vfs.local/"};}}};URL.createObjectURL=_URL.createObjectURL;URL.revokeObjectURL=_URL.revokeObjectURL;URL.prototype=_URL.prototype;function _r(u){if(!u)return u;if(typeof u!=="string"){if(typeof u.href==="string")u=u.href;else return u;}if(u.startsWith("blob:")||u.startsWith("data:"))return u;try{var p=new URL(u,"http://vfs.local/");var s=decodeURIComponent(p.pathname);if(s.charAt(0)==="/")s=s.substring(1);if(M[s])return M[s];var f=s.split("/").pop();for(var k in M)if(k.endsWith("/"+f)||k===f)return M[k];}catch(e){}return u;}var _i=importScripts;importScripts=function(){_i.apply(null,[].slice.call(arguments).map(_r));};var _wf=fetch;fetch=function(i,n){var u=i instanceof Request?i.url:i;var r2=_r(u);return i instanceof Request?_wf(new Request(r2,i),n):_wf(r2,n);};_i("'+rr+'");';
+                return new _W(_URL.createObjectURL(new Blob([code],{type:'application/javascript'})),o);
+            }
+            return new _W(rr,o);
+        };
+        window.Worker.prototype=_W.prototype;
+    }
+    var _dw=HTMLDocument.prototype.write,_dwl=HTMLDocument.prototype.writeln;
+    var _ps=function(s){if(typeof s!=='string')return s;
+        s=s.replace(/((?:src|href|data)\\s*=\\s*["'])([^"']+)(["'])/gi,function(_,pre,u,post){var rr=r(u);return rr!==u?pre+rr+post:_;});
+        s=s.replace(/(\\s(?:src|href|data)\\s*=\\s*)([^\\s"'>]+)/gi,function(_,pre,u){var rr=r(u);return rr!==u?pre+rr:_;});
+        return s;};
+    HTMLDocument.prototype.write=function(){return _dw.apply(this,[].slice.call(arguments).map(_ps));};
+    HTMLDocument.prototype.writeln=function(){return _dwl.apply(this,[].slice.call(arguments).map(_ps));};
+    var _pe=function(n){if(n.nodeType!==1)return;
+        ['src','href','data'].forEach(function(a){if(n.hasAttribute(a)){var o=n.getAttribute(a),rr=r(o);if(rr!==o)n.setAttribute(a,rr);}});};
+    new MutationObserver(function(ms){ms.forEach(function(m){m.addedNodes.forEach(function(n){
+        _pe(n);if(n.querySelectorAll)n.querySelectorAll('[src],[href],[data]').forEach(_pe);});});})
+        .observe(document.documentElement,{childList:true,subtree:true});
+    var _ru=function(s){return typeof s!=='string'?s:s.replace(/url\\(\\s*["']?([^"')]+)["']?\\s*\\)/gi,function(m,u){var rr=r(u);return rr!==u?'url("'+rr+'")':m;});};
+    var _sp=CSSStyleDeclaration.prototype.setProperty;
+    CSSStyleDeclaration.prototype.setProperty=function(p,v,pr){return _sp.call(this,p,_ru(v),pr);};
+    var _cs=Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype,'cssText');
+    if(_cs){Object.defineProperty(CSSStyleDeclaration.prototype,'cssText',{set:function(v){_cs.set.call(this,_ru(v));},get:_cs.get,configurable:true});}
+    var _FF=window.FontFace;
+    if(_FF){
+        window.FontFace=function(f,s,d){return new _FF(f,_ru(s),d);};
+        window.FontFace.prototype=_FF.prototype;
+    }
+    try{
+        Object.defineProperty(window,'top',{get:()=>window.self,configurable:true});
+        Object.defineProperty(window,'parent',{get:()=>window.self,configurable:true});
+        Object.defineProperty(window,'frameElement',{get:()=>null,configurable:true});
+    }catch(e){}
+    console.log('fdoom VFS Active');
+})();
+`;
+
+/* ── HTML Processing (fpile's) ─────────────────────────────────── */
+async function processHTML(html, vfs) {
+    html = html.replace(/<base\b[^>]*\/?>/gi, '');
+    const scripts = [];
+    html = html.replace(/<script([^>]*)>([\s\S]*?)<\/script>/gi, (m, a, c) => {
+        scripts.push(c);
+        return `<script${a}>\x00S${scripts.length - 1}\x00</` + `script>`;
+    });
+    html = html.replace(/((?:src|href|data)\s*=\s*["'])([^"']+)(["'])/gi, (m, pre, u, post) => {
+        const r = vfs.resolve(u);
+        return r !== u ? pre + r + post : m;
+    });
+    html = html.replace(/(\s(?:src|href|data)\s*=\s*)([^\s"'>]+)/gi, (m, pre, u) => {
+        const r = vfs.resolve(u);
+        return r !== u ? pre + r : m;
+    });
+    html = html.replace(/(url\(\s*["']?)([^"')]+)(["']?\s*\))/gi, (m, pre, u, post) => {
+        const r = vfs.resolve(u);
+        return r !== u ? pre + r + post : m;
+    });
+    html = html.replace(/\x00S(\d+)\x00/g, (m, i) => scripts[+i]);
+    return html;
+}
+
+/* ── State ─────────────────────────────────────────────────────── */
+let items = [], groups = new Map(), imgMap = new Map();
+let currentView = 'home', currentSystem = null, currentVfs = null;
+
+const grid = document.getElementById('grid');
+const playerLayer = document.getElementById('player');
+const playerContent = document.getElementById('player-content');
+const statusEl = document.getElementById('status');
+const wineLayer = document.getElementById('wine');
+const wineWrap = document.getElementById('wine-canvas-wrap');
+const wineName = document.getElementById('wine-name');
+const wineLog = document.getElementById('wine-log');
+
+function setStatus(msg) {
+    if (!msg) { statusEl.classList.add('hidden'); return; }
+    statusEl.textContent = msg;
+    statusEl.classList.remove('hidden');
+    setTimeout(() => { if (statusEl.textContent === msg) setStatus(''); }, 4000);
+}
+
+/* ── Scanning: what kind of thing did we get? ──────────────────── */
+const WINE_EXT = ['exe','msi','bat','cmd','lnk'];
+const SKIP = ['png','jpg','jpeg','webp','gif','svg','js','css','json','txt','ico','html','htm','md','pdf','xml','webmanifest','ttf','woff','woff2','otf','mp3','wav','ogg','m4a','mp4','webm','ogv'];
+
+async function processFiles(files) {
+    imgMap.forEach(u => URL.revokeObjectURL(u)); imgMap.clear();
+    for (const f of files) {
+        if (/\.(png|jpg|jpeg|webp)$/i.test(f.name)) {
+            const name = f.name.substring(0, f.name.lastIndexOf('.')).toLowerCase();
+            imgMap.set(name, URL.createObjectURL(f));
+        }
+    }
+    const list = [], dropped = new Set();
+    for (const f of files) {
+        if (f.name.startsWith('.') || f.size === 0) continue;
+        const ext = f.name.split('.').pop().toLowerCase();
+        const name = f.name.substring(0, f.name.lastIndexOf('.')) || f.name;
+        let type = null;
+        if (ext === 'jam' || ext === 'zip') type = 'webport';
+        else if (WINE_EXT.includes(ext)) type = 'wine';
+        else if (SKIP.includes(ext)) continue;
+        else { dropped.add(ext); continue; }
+        list.push({ name, file: f, path: f.webkitRelativePath || f.name, type, ext,
+                    thumb: imgMap.get(name.toLowerCase()) || imgMap.get('icon') || null });
+    }
+    items = list.sort((a, b) => a.name.localeCompare(b.name));
+    groups.clear();
+    items.forEach(i => {
+        const g = i.type === 'wine' ? 'Windows' : 'Web ports';
+        if (!groups.has(g)) groups.set(g, []);
+        groups.get(g).push(i);
+    });
+    const skipNote = dropped.size ? ' — skipped ' + dropped.size + ' type(s): ' + [...dropped].map(e => '.' + e).join(' ') : '';
+    if (items.length) {
+        currentView = 'systems';
+        render();
+        setStatus(items.length + ' loaded' + skipNote);
+    } else setStatus('Nothing loadable' + skipNote);
+}
+
+function render() {
+    if (currentView === 'systems') {
+        grid.innerHTML = [...groups.keys()].sort().map(g => {
+            const gs = groups.get(g);
+            const label = g;
+            return `<div class="card" data-g="${g}">
+                <div class="sq">${gs[0].thumb ? `<img src="${gs[0].thumb}">` : `<span>${g === 'Windows' ? 'wine · wasm' : 'web port'}</span>`}</div>
+                <div class="title">${label}</div>
+                <div class="sub">${gs.length} item${gs.length === 1 ? '' : 's'}</div>
+            </div>`;
+        }).join('');
+    } else if (currentView === 'games' && currentSystem) {
+        const gs = groups.get(currentSystem) || [];
+        grid.innerHTML = gs.map(item => {
+            const idx = items.indexOf(item);
+            return `<div class="card" data-idx="${idx}">
+                <div class="sq">${item.thumb ? `<img src="${item.thumb}">` : `<span>${item.type === 'wine' ? '.exe' : item.ext}</span>`}</div>
+                <div class="title">${item.name}</div>
+                <div class="sub">${item.type === 'wine' ? 'wine-wasm' : 'web port'}</div>
+            </div>`;
+        }).join('');
+    }
+}
+
+grid.addEventListener('click', e => {
+    const card = e.target.closest('.card');
+    if (!card) return;
+    if (card.dataset.g) { currentView = 'games'; currentSystem = card.dataset.g; render(); }
+    else if (card.dataset.idx !== undefined) launch(items[+card.dataset.idx]);
+});
+
+/* ── Web-port launcher (fpile's jam/zip flow) ───────────────────── */
+async function fileMapFromZip(file) {
+    const zipped = fflate.unzipSync(new Uint8Array(await file.arrayBuffer()));
+    const m = new Map();
+    for (const [n, d] of Object.entries(zipped)) m.set(n, d);
+    return m;
+}
+
+function launch(item) {
+    if (item.type === 'wine') { launchWine(item); return; }
+    playerLayer.style.display = 'block';
+    playerContent.innerHTML = '';
+    launchWebPort(item).catch(err => { setStatus('Load error: ' + err.message); console.error('[webport]', err); });
+}
+
+async function launchWebPort(item) {
+    setStatus('Loading ' + item.name + '…');
+    let files;
+    if (item.ext === 'jam') files = await loadJam(item.file);
+    else files = await fileMapFromZip(item.file);
+    currentVfs = new VFS(files);
+    const entry = currentVfs.getEntry();
+    if (!entry) throw new Error('No HTML entry in ' + item.ext);
+    const html = await processHTML(await (await fetch(entry)).text(), currentVfs);
+    const imports = {};
+    const sizes = [];
+    for (const [cp, url] of currentVfs.blobs) {
+        if (/\.(m?js|wasm)$/i.test(cp)) {
+            const fn = cp.split('/').pop();
+            imports[cp] = url; imports['/' + cp] = url; imports['./' + cp] = url;
+            if (!imports[fn]) { imports[fn] = url; imports['./' + fn] = url; imports['/' + fn] = url; }
+        }
+        const sz = (files.get(cp) && files.get(cp).length) || 0;
+        sizes.push([url, sz]);
+    }
+    const runtime = jamRuntime(currentVfs.index, imports, location.hostname, sizes);
+    const inject = '<script type="importmap">' + JSON.stringify({ imports }) + '</' + 'script><script>' + runtime + '</' + 'script>';
+    const hi = html.toLowerCase().indexOf('<head>');
+    const finalHTML = hi !== -1 ? html.slice(0, hi + 6) + inject + html.slice(hi + 6) : inject + html;
+    const ifr = document.createElement('iframe');
+    ifr.style.cssText = 'width:100%;height:100%;border:none;';
+    ifr.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-downloads allow-modals');
+    ifr.srcdoc = finalHTML;
+    playerContent.replaceChildren(ifr);
+    setStatus('');
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   The Wine runner. Not emulation: gex translates the program's machine code
+   to WebAssembly and runs it against its own kernel; Wine's loader, server and
+   DLLs are themselves wasm. Everything is fetched from Puter's wine-web site
+   (CORS *). The harness follows windemo.mjs (start()) — trimmed to what a
+   game needs: one fullscreen canvas, memory filesystem per run (a fresh C:
+   drive every launch), no desktop shell, the game's exe as argv.
+   ═══════════════════════════════════════════════════════════════════════ */
+const GEX_SITE = 'https://developer.puter.com/labs/wine-web/';  // the Wine dist (pieces/rest.bin) is fetched from here directly
+const RT_LOCAL = new URL('/__rt__/', location.href).href;         // the runtime itself, mirrored same-origin by coi-serviceworker.js (Workers need same-origin scripts)
+const LAUNCH_JSON = 'project/build/web/nt.json';
+const PACK_JSON = 'pack.json';
+const PIECES_JSON = 'project/build/web/pieces.json';
+const LAZY_JSON = 'project/build/web/lazy.json';
+const ZSTD_VENDOR = 'vendor/zstddec-stream.mjs';
+const FRAME_CACHE = 'fdoom-wine-rest-v1';
+
+let gexMod = null;   // cached import of the runtime
+
+async function jsonAt(base, path, what) {
+    // nt.json's params paths are absolute from the site root ('/project/...')
+    // while our base is the site dir — resolve against the origin either way.
+    const b = new URL(base);
+    const r = await fetch(new URL(String(path).replace(/^\/+/, ''), b.href.endsWith('/') ? b : new URL('./', b)));
+    if (!r.ok) throw new Error(`${what ?? path}: ${r.status} ${r.statusText}`);
+    return r.json();
+}
+
+/** A file's bytes: its zst-packed copy when pack.json names one, else plain. */
+function makeBytesFn(base, pack, p, zstd, onByte) {
+    const b = new URL(base);
+    const bb = b.href.endsWith('/') ? b : new URL('./', b);   // keep the site dir however the path is written
+    const packed = (path) => pack.files?.[`/${String(path).replace(/^\/+/, '')}`] ?? null;
+    return async (path) => {
+        const e = packed(path);
+        const u = new URL((e ? `${path}.zst` : path).replace(/^\/+/, ''), bb);
+        if (e && pack.build) u.search = `v=${pack.build}`;
+        const r = await fetch(u.href);
+        if (!r.ok) throw new Error(`${path}: ${r.status} ${r.statusText}`);
+        const all = new Uint8Array(await r.arrayBuffer());
+        onByte?.(all.length);
+        if (!e) return all;
+        const out = (await zstd).decode(all, e.size);
+        if (out.length !== e.size) throw new Error(`${path}: decoded ${out.length} of ${e.size} bytes`);
+        return out;
+    };
+}
+
+/** hard-link paths in a tar (typeflag '1'): a piece's copy must not replace one */
+function hardLinks(tar) {
+    const out = new Set();
+    const dec = new TextDecoder();
+    const field = (at, n) => dec.decode(tar.subarray(at, at + n)).replace(/\0.*$/s, '');
+    let longName = null, paxPath = null;
+    for (let at = 0; at + 512 <= tar.length;) {
+        if (tar[at] === 0) break;
+        const size = parseInt(field(at + 124, 12).trim() || '0', 8);
+        const type = String.fromCharCode(tar[at + 156]);
+        const body = tar.subarray(at + 512, at + 512 + size);
+        const prefix = field(at + 345, 155);
+        const name = paxPath ?? longName ?? (prefix ? `${prefix}/${field(at, 100)}` : field(at, 100));
+        if (type === 'L') longName = dec.decode(body).replace(/\0.*$/s, '');
+        else if (type === 'x') {
+            const m = /\d+ path=([^\n]*)\n/.exec(dec.decode(body));
+            paxPath = m ? m[1] : null;
+        } else {
+            if (type === '1') out.add(`/${name.replace(/^\.?\/+/, '')}`);
+            longName = null; paxPath = null;
+        }
+        at += 512 + Math.ceil(size / 512) * 512;
+    }
+    return out;
+}
+
+let wineHandle = null;   // { kill(), exited, ... } of the current run
+
+async function launchWine(item) {
+    if (wineHandle) { try { wineHandle.kill(); } catch (e) {} wineHandle = null; }
+    hideLayers();
+    wineLayer.style.display = 'flex';
+    wineWrap.innerHTML = '';
+    wineName.textContent = item.name;
+    wineLog.textContent = '';
+    const boot = document.getElementById('boot');
+    const fill = document.getElementById('boot-fill');
+    const title = document.getElementById('boot-title');
+    const desc = document.getElementById('boot-desc');
+    const blog = document.getElementById('boot-log');
+    boot.style.display = 'flex'; fill.style.width = '0%';
+    title.textContent = 'Loading the Wine runtime…';
+    const say = (s) => { blog.textContent = (blog.textContent + s).slice(-8000); blog.scrollTop = blog.scrollHeight; };
+    const logTo = (s) => { wineLog.textContent = (wineLog.textContent + s).slice(-40000); wineLog.scrollTop = wineLog.scrollHeight; if (blog.textContent.length < 16000) say(s); };
+
+    try {
+        if (!globalThis.crossOriginIsolated)
+            throw new Error('needs cross-origin isolation (the coi-serviceworker ships beside this page; serve over http with it registered)');
+        if (!navigator.gpu)
+            throw new Error('this browser has no WebGPU — use desktop Chrome/Edge with hardware acceleration on');
+        const adapter = await navigator.gpu.requestAdapter().catch(() => null);
+        if (!adapter)
+            throw new Error('WebGPU adapter unavailable — enable hardware acceleration (or GPU in this browser) to run Windows games');
+
+        if (!gexMod) {
+            gexMod = await import(RT_LOCAL + 'index.mjs');
+        }
+        const { System, hostTimeZone } = gexMod;
+        const { MemoryFilesystem, OPFSFilesystem } = await import(RT_LOCAL + 'fs.mjs');
+        const { CompositorWindows } = await import(RT_LOCAL + 'windows-compositor.mjs');
+        const { MesaGl } = await import(RT_LOCAL + 'gl.mjs');
+        const { HostDrop } = await import(RT_LOCAL + 'drop.mjs');
+
+        const [nt, pack] = await Promise.all([
+            jsonAt(GEX_SITE, LAUNCH_JSON, 'the launch file'),
+            jsonAt(GEX_SITE, PACK_JSON, 'pack.json').catch(() => ({})),
+        ]);
+        const params = nt.params ?? {};
+
+        // zstd decoder (fetched beside the runtime, not embedded)
+        const zstd = (async () => {
+            const { ZSTDDecoder } = await import(RT_LOCAL + 'zstddec-stream.mjs');
+            const d = new ZSTDDecoder();
+            await d.init();
+            return d;
+        })();
+
+        title.textContent = 'Downloading the Wine dist…';
+        const totalZ = (() => { let t = 0; for (const v of Object.values(pack.files ?? {})) t += v.zsize ?? 0; return t || 1; })();
+        let doneZ = 0;
+        const bytes = makeBytesFn(GEX_SITE, pack, null, zstd, (n) => {
+            doneZ += n; fill.style.width = Math.min(100, Math.round(doneZ / totalZ * 100)) + '%';
+        });
+
+        const sys = new System({ arch: 'x86' });
+        const fs = new MemoryFilesystem(sys);
+
+        if (params.lazy) {
+            fs.setLazySource(new URL('lazy-source-worker-VkQ7X5Cc.mjs', RT_LOCAL), {
+                data: { base: new URL(params.lazy.replace(/^\/+/, '').replace(/[^/]*$/, ''), GEX_SITE).href,
+                         zstd: new URL('zstddec-stream.mjs', RT_LOCAL).href, cache: FRAME_CACHE },
+            });
+        }
+
+        const tarPath = nt.tar ?? 'project/build/web/rootfs.tar';
+        const pieceList = params.pieces ? await jsonAt(GEX_SITE, params.pieces, 'the pieces list') : null;
+        const tar = await bytes(tarPath);
+        fs.addTar(tar);
+        if (pieceList) {
+            const hard = hardLinks(tar);
+            const pieces = new Array(pieceList.pieces.length);
+            let next = 0;
+            const one = async () => { while (next < pieces.length) { const i = next++; pieces[i] = await bytes(pieceList.pieces[i][0]); } };
+            await Promise.all([one(), one(), one(), one()]);
+            const files = {};
+            for (const [path, i, off, n] of pieceList.files) if (!hard.has(path)) files[path] = pieces[i].subarray(off, off + n);
+            fs.addFiles(files);
+        }
+        const lazyList = params.lazy ? await bytes(params.lazy).then(b => JSON.parse(new TextDecoder().decode(b))) : null;
+        const lazy = lazyList ? lazyList.files : [];
+        if (lazy.length) fs.addTar(null, { lazy: lazy.map(([path, size, key, mtime, mode]) => [path, size, key, mode ?? undefined, mtime ?? undefined]) });
+        if (nt.xattrs && Object.keys(nt.xattrs).length) fs.addTar(null, { xattrs: nt.xattrs });
+
+        // one canvas, sized to the window; the scene compositor draws into it
+        const canvas = document.createElement('canvas');
+        const w = Math.max(640, wineWrap.clientWidth || innerWidth);
+        const h = Math.max(480, wineWrap.clientHeight || innerHeight);
+        canvas.width = w; canvas.height = h;
+        canvas.style.maxWidth = '100%'; canvas.style.maxHeight = '100%';
+        wineWrap.append(canvas);
+        const windows = new CompositorWindows(sys, { canvas, scale: 1, background: '#101018' });
+        if (!(nt.features_off ?? []).includes('gl')) new MesaGl(sys, { d3d: !!nt.d3d });
+        const drop = new HostDrop(sys, { windows });
+
+        sys.addEventListener('crash', e => logTo(`\n[gex] process ${e.name} (pid ${e.pid}) crashed: ${e.reason}\n`));
+        sys.addEventListener('notice', e => logTo(`\n[gex] ${e.text}\n`));
+        sys.addEventListener('failed', e => { title.textContent = 'Failed'; say(String(e.error?.stack ?? e.error)); });
+        sys.addEventListener('console', e => logTo(e.text));
+
+        // place the game's folder into the guest at /g (as Z:\-mapped host root would be)
+        const gameFiles = {};
+        const entryDir = await folderEntries(item);
+        for (const [path, data] of entryDir) gameFiles['/g/' + path.replace(/^\/+/, '')] = data;
+        // also support a single .exe picked as a file (no folder)
+        if (!Object.keys(gameFiles).length) {
+            if (item.file) gameFiles['/g/' + item.file.name] = new Uint8Array(await item.file.arrayBuffer());
+        }
+        if (!Object.keys(gameFiles).length) throw new Error('no files to run');
+        fs.addFiles(gameFiles);
+
+        title.textContent = 'Booting…';
+        await sys.boot();
+
+        // wine env: launch file's, the windows', the site's defaults, then ours
+        const envObject = (l) => Object.fromEntries((l ?? []).map(e => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)]));
+        const env = { ...envObject(nt.env), ...windows.env, ...hostTimeZone(),
+                      WINEPREFIX: '/pfx', GEX_WINE_PREFIX: '/wine', GEX_WIN_STRICT: '1',
+                      WINEGEX_NO_REGSAVE: '1' };
+        const gameExe = pickExe(gameFiles);
+        const argv = [nt.exe, ...nt.argv.slice(0, 0), gameExe.guest];  // wine path, then the game
+        const proc = sys.spawn(argv, { env, cwd: '/pfx/drive_c' });
+        const pump = (s) => s.pipeTo(new WritableStream({ write: b => logTo(new TextDecoder().decode(b)) })).catch(() => {});
+        pump(proc.stdout); pump(proc.stderr);
+
+        boot.style.display = 'none';
+
+        // drag-and-drop files straight into the guest while it runs
+        wireDropIntoGuest(drop);
+
+        wineHandle = {
+            exited: proc.exited,
+            kill: () => { try { sys.shutdown(); } catch (e) {} },
+        };
+        proc.exited.then(code => {
+            setStatus(`The program exited (${code ?? 0}).`);
+            logTo(`\n[game] exited ${code ?? 0}\n`);
+        }, e => { setStatus('The program failed: ' + (e?.message ?? e)); });
+        window.__fdoomWine = { sys, fs, proc, windows };
+    } catch (e) {
+        boot.style.display = 'none';
+        setStatus('Wine error: ' + (e?.message ?? e));
+        say(String(e?.stack ?? e));
+        console.error('[wine]', e);
+    }
+}
+
+function pickExe(gameFiles) {
+    // prefer .exe at the top, else deepest .exe, else first file
+    const paths = Object.keys(gameFiles);
+    let exes = paths.filter(p => p.toLowerCase().endsWith('.exe'));
+    if (!exes.length) exes = paths.filter(p => /\.(exe|bat|msi)$/i.test(p));
+    const cands = exes.length ? exes : paths.slice(0, 1);
+    cands.sort((a, b) => {
+        const aD = a.split('/').length, bD = b.split('/').length;
+        if (aD !== bD) return aD - bD;
+        return a.length - b.length;
+    });
+    const pick = cands[0];
+    return { guest: pick.replace(/^\/g/, 'Z:')  /* Z: maps the host root; /g is the game dir */,
+            guestNix: pick };
+}
+
+async function folderEntries(item) {
+    // item may carry a FileList (folder upload) or a single file
+    const out = [];
+    if (item.files && item.files.length) {
+        for (const f of item.files) {
+            const cp = (f.webkitRelativePath || f.name).replace(/\\/g, '/');
+            if (cp.includes('__MACOSX') || cp.endsWith('.DS_Store') || cp.endsWith('/')) continue;
+            out.push([cp, new Uint8Array(await f.arrayBuffer())]);
+        }
+    }
+    return out;
+}
+
+function wireDropIntoGuest(drop) {
+    const onDrop = async (e) => {
+        e.preventDefault();
+        if (!wineHandle) return;
+        try {
+            await drop.drop(e.dataTransfer, { fallback: '/g' });
+            setStatus('Files dropped into the game folder (Z:\\g)');
+        } catch (err) { setStatus('Drop failed: ' + (err?.message ?? err)); }
+    };
+    const onOver = (e) => e.preventDefault();
+    wineLayer.addEventListener('drop', onDrop);
+    wineLayer.addEventListener('dragover', onOver);
+}
+
+/* ── Navigation / fullscreen / wiring ───────────────────────────── */
+function hideLayers() {
+    playerLayer.style.display = 'none';
+    playerContent.innerHTML = '';
+    if (currentVfs) { currentVfs.destroy(); currentVfs = null; }
+    if (wineHandle) { try { wineHandle.kill(); } catch (e) {} wineHandle = null; }
+    wineLayer.style.display = 'none';
+    wineWrap.innerHTML = '';
+    document.getElementById('boot').style.display = 'none';
+}
+
+function goHome() {
+    hideLayers();
+    currentView = items.length ? 'systems' : 'home';
+    if (items.length) render();
+    else grid.innerHTML = '<div class="empty"><div class="big">⬡</div>Drop a <b>.jam</b>, a <b>.zip</b> (web-ported game) or a <b>.exe / folder</b> (Windows game — runs through Wine-WASM) anywhere on this page.</div>';
+}
+
+function toggleFullscreen() {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+    else document.exitFullscreen();
+}
+
+document.getElementById('btn-open').addEventListener('click', () => document.getElementById('up').click());
+document.getElementById('btn-pack').addEventListener('click', () => document.getElementById('pack-up').click());
+document.getElementById('btn-fullscreen').addEventListener('click', toggleFullscreen);
+document.getElementById('btn-home').addEventListener('click', goHome);
+document.getElementById('wine-kill').addEventListener('click', goHome);
+document.getElementById('wine-log-btn').addEventListener('click', () => wineLog.classList.toggle('on'));
+
+document.getElementById('up').addEventListener('change', e => {
+    const files = Array.from(e.target.files);
+    if (files.length) processFiles(files).catch(err => setStatus('Error: ' + err.message));
+    e.target.value = '';
+});
+document.getElementById('pack-up').addEventListener('change', async e => {
+    const files = Array.from(e.target.files).map(f => ({ path: f.webkitRelativePath || f.name, file: f }));
+    if (files.length) {
+        setStatus('Packing ' + files.length + ' files…');
+        try { await packJam(files); setStatus('Packed successfully'); }
+        catch (err) { setStatus('Pack error: ' + err.message); }
+    }
+    e.target.value = '';
+});
+document.getElementById('btn-convert').addEventListener('click', () => document.getElementById('conv-up').click());
+document.getElementById('conv-up').addEventListener('change', async e => {
+    for (const f of e.target.files) await convertJam(f);
+    e.target.value = '';
+});
+
+/* global drag & drop */
+const dropEl = document.getElementById('drop');
+let dragDepth = 0;
+addEventListener('dragenter', e => { e.preventDefault(); if (++dragDepth === 1) dropEl.style.display = 'flex'; });
+addEventListener('dragleave', e => { if (--dragDepth <= 0) { dragDepth = 0; dropEl.style.display = 'none'; } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', async e => {
+    e.preventDefault(); dragDepth = 0; dropEl.style.display = 'none';
+    const dt = e.dataTransfer;
+    if (wineHandle) return; // the wine layer has its own handler
+    const files = [];
+    if (dt.items && dt.items.length) {
+        const entries = await new Promise(res => collectDropped(dt.items, res));
+        files.push(...entries);
+    } else files.push(...Array.from(dt.files || []));
+    if (files.length) processFiles(files).catch(err => setStatus('Error: ' + err.message));
+});
+
+async function collectDropped(items, done) {
+    const out = [];
+    const walk = async (entry, path) => {
+        if (entry.isFile) {
+            const f = await new Promise((res, rej) => entry.file(res, rej));
+            Object.defineProperty(f, 'webkitRelativePath', { value: path + entry.name, configurable: true });
+            out.push(f);
+        } else if (entry.isDirectory) {
+            const reader = entry.createReader();
+            for (;;) {
+                const batch = await new Promise(res => reader.readEntries(res, () => res([])));
+                if (!batch.length) break;
+                for (const c of batch) await walk(c, path + entry.name + '/');
+            }
+        }
+    };
+    const roots = [];
+    for (const it of items) {
+        if (it.kind !== 'file') continue;
+        const e = typeof it.getAsFileSystemHandle === 'function' ? (await it.getAsFileSystemHandle().catch?.(() => null)) : null;
+        const w = typeof it.webkitGetAsEntry === 'function' ? it.webkitGetAsEntry() : null;
+        if (w) roots.push(w);
+    }
+    for (const r of roots) await walk(r, '');
+    done(out);
+}
+
+/* expose for testing */
+window.__fdoom = { processFiles, launch, goHome, parseJam, jamFiles: async f => (await loadJam(f)), packJam, convertJam, FJ2, get items(){ return items; }, get groups(){ return groups; } };
+</script>
+</body>
+</html>
